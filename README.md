@@ -2,7 +2,7 @@
 
 An end-to-end, leak-free Probability of Default (PD) modeling, economic profit optimization, regulatory compliance, and portfolio stress-testing platform built on **1,345,350** real-world LendingClub loans.
 
-Instead of stopping at classification AUC, this engine connects calibrated default probabilities directly to unit-economic lending profit (**+$20.01M** out-of-time lift), Equal Credit Opportunity Act (ECOA) adverse-action reason codes (TreeSHAP), finite-sample uncertainty routing (MAPIE v1), algorithmic fairness auditing (Fairlearn), 100,000-path correlated tail-risk stress testing (Vasicek Gaussian Copula), PSI/KS drift detection, and sub-35 ms FastAPI inference.
+Instead of stopping at classification AUC, this engine connects calibrated default probabilities directly to unit-economic lending profit (**+$20.01M** out-of-time lift), Equal Credit Opportunity Act (ECOA) adverse-action reason codes (TreeSHAP), finite-sample uncertainty routing (MAPIE v1), algorithmic fairness auditing (Fairlearn), 100,000-path correlated tail-risk stress testing (Vasicek Gaussian Copula), PSI/KS drift detection, and sub-60 ms FastAPI inference.
 
 ---
 
@@ -70,12 +70,12 @@ Modeled at `avg_interest_margin = 12%` and `LGD = 60%` (theoretical break-even P
 | **MAPIE v1 Conformal** | Target `90.00%` confidence (`alpha = 0.10`) achieved **`94.00%` empirical OOT coverage**, auto-clearing `57.95%` `{0}` and `0.13%` `{1}` while routing `41.92%` ambiguous `{0, 1}` applicants to `MANUAL_REVIEW`. |
 | **100k-Path Monte Carlo** | On `$303.43M` approved EAD (`23,637` loans), adding asset correlation (`rho = 0.15`) increased **99.9% VaR 4.38x** over independent defaults (`$16.99M` -> **`$74.34M`**, CVaR `$81.91M`). Under a `1.5x` macro PD shock, 99.9% VaR hit **`$90.89M`** (Unexpected Loss buffer: **`$67.41M`**, `22.22%` of EAD). |
 | **PSI / KS Drift** | `21` OK, `5` WARNING (`fico_*` PSI `0.1451`, `int_rate` PSI `0.1364`), `1` CRITICAL (`revol_util` PSI `0.3306`, KS `0.2418`). Model score distribution remained stable (`predicted_pd_score` PSI `0.0228` OK; mean PD `21.80%` -> `21.04%`). |
-| **FastAPI Latency** | **22.7x speedup** from `768.61 ms` down to **`33.86 ms` p50** / **`55.13 ms` p95** (50 warm requests end-to-end: featurization + calibrated PD + C++ TreeSHAP + MAPIE). |
+| **FastAPI Latency** | **13.6x speedup** from `768.61 ms` down to **`56.50 ms` p50** / **`72.21 ms` p95** / **`82.06 ms` p99** (50 warm requests end-to-end: featurization + calibrated PD + C++ TreeSHAP + MAPIE, within the `< 100 ms` test budget). |
 
 **Key Takeaways:**
 * **Calibration matches economics:** The empirical profit-maximizing cutoff (`0.1600`) landed within `67 bps` of the analytical break-even PD (`0.1667`), confirming strong local calibration around the decision boundary.
 * **Correlation drives bank solvency:** Ignoring borrower correlation underestimates 99.9% economic capital by **45x** (`$1.29M` vs. `$58.72M` unexpected loss).
-* **Sub-35 ms compliant inference is achievable on CPU:** Pre-compiling Scikit-learn transformers into NumPy lookups and fusing scoring + TreeSHAP into a single XGBoost C++ `pred_contribs=True` call removes per-request Python/Pandas bottlenecks.
+* **Sub-60 ms compliant inference is achievable on CPU:** Pre-compiling Scikit-learn transformers into NumPy lookups and fusing scoring + TreeSHAP into a single XGBoost C++ `pred_contribs=True` call removes per-request Python/Pandas bottlenecks.
 
 ---
 
@@ -95,7 +95,7 @@ credit-risk-mlops/
 ├── config.yaml                  # Centralized paths, splits, model hyperparams, risk & drift thresholds
 ├── config_loader.py             # Path-independent Pydantic v2 config schema & loader
 ├── pytest.ini                   # Pytest root pythonpath & test discovery config
-├── requirements.txt             # Pinned Python dependencies
+├── requirements.txt             # Python dependencies
 ├── Dockerfile                   # Slim Python 3.12 image with OpenMP (libgomp1)
 ├── docker-compose.yml           # Multi-container MLflow + FastAPI stack
 ├── data/
@@ -112,13 +112,13 @@ credit-risk-mlops/
 │   └── drift.py                 # Quantile-deduplicated PSI & two-sample KS drift detector
 ├── api/
 │   └── main.py                  # FastAPI /health & /predict with NumPy encoder & C++ TreeSHAP
-├── tests/
-│   ├── test_data_leakage.py     # Chronological split & zero post-origination column guards
-│   ├── test_risk_and_drift.py   # Profit math, Monte Carlo monotonicity & PSI/KS shift tests
-│   └── test_api.py              # Health, contract, approve/reject, null handling, 422 & latency tests
-├── artifacts/                   # Serialized preprocessor, champion, conformal model & JSON reports
-├── README.md                    # Public portfolio overview
-└── BUILD_REVIEW.md              # Engineering deep dive, debugging log & interview Q&A
+├── tests/                       # 28 automated pytest checks
+│   ├── test_data_leakage.py         # Chronological split & zero post-origination column guards
+│   ├── test_features_and_config.py  # Config validation, stateless ratios & train/serve parity
+│   ├── test_risk_and_drift.py       # Profit math, Monte Carlo monotonicity & PSI/KS shift tests
+│   └── test_api.py                  # Health, contract, approve/reject, null handling, 422 & latency tests
+├── artifacts/                   # Serialized preprocessor, champion, conformal model & JSON reports (generated locally, gitignored)
+└── README.md                    # Public portfolio overview
 ```
 
 ---
@@ -127,7 +127,7 @@ credit-risk-mlops/
 
 ### Prerequisites
 * Python 3.12+ (native Windows or Linux)
-* LendingClub accepted loans CSV placed at the `raw_csv` path in `config.yaml`
+* LendingClub accepted loans CSV placed at the `raw_data` path in `config.yaml`
 * Docker Desktop (optional, for containerized serving)
 
 ### Option A: Native Local Execution
@@ -158,6 +158,8 @@ python -m api.main
 ```
 
 ### Option B: Docker Compose (MLflow + FastAPI)
+> **Prerequisite on a fresh clone:** `artifacts/` is gitignored, so run `python -m data.ingest`, `python -m modeling.train`, `python -m modeling.profit_opt`, and `python -m risk.conformal` locally first to populate `./artifacts` before starting the containers.
+
 ```bash
 docker compose up --build -d
 # Verify health & Swagger UI:
@@ -219,7 +221,7 @@ curl -X POST "http://127.0.0.1:8000/predict" \
     { "feature": "purpose_medical", "shap_impact": 0.1692 },
     { "feature": "addr_state_MO", "shap_impact": 0.1144 }
   ],
-  "latency_ms": 33.86
+  "latency_ms": 56.50
 }
 ```
 

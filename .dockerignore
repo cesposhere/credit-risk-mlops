@@ -1,0 +1,13 @@
+.git/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data_raw/
+data_processed/
+artifacts/
+mlruns/
+mlartifacts/
+mlflow.db
+.env
+.env.*

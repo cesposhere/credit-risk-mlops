@@ -1,0 +1,83 @@
+paths:
+  raw_data: "data_raw/accepted_2007_to_2018Q4.csv"
+  train_path: "data_processed/train.parquet"
+  val_path: "data_processed/val.parquet"
+  oot_path: "data_processed/oot.parquet"
+  artifacts_dir: "artifacts"
+
+split:
+  date_col: "issue_d"
+  target_col: "default_flag"
+  train_end: "2016-12-31"
+  val_end: "2017-12-31"
+  oot_end: "2018-12-31"
+
+features:
+  numeric:
+    - "loan_amnt"
+    - "int_rate"
+    - "installment"
+    - "annual_inc"
+    - "dti"
+    - "fico_range_low"
+    - "fico_range_high"
+    - "open_acc"
+    - "pub_rec"
+    - "revol_bal"
+    - "revol_util"
+    - "total_acc"
+    - "mort_acc"
+    - "pub_rec_bankruptcies"
+  categorical:
+    - "term"
+    - "grade"
+    - "sub_grade"
+    - "emp_length"
+    - "home_ownership"
+    - "verification_status"
+    - "purpose"
+    - "addr_state"
+
+modeling:
+  random_seed: 42
+  calibration_method: "isotonic"  # options: "isotonic", "sigmoid"
+  models:
+    logistic_regression:
+      C: 1.0
+      max_iter: 1000
+    lightgbm:
+      n_estimators: 300
+      learning_rate: 0.05
+      num_leaves: 31
+      max_depth: -1
+      subsample: 0.8
+      colsample_bytree: 0.8
+    xgboost:
+      n_estimators: 300
+      learning_rate: 0.05
+      max_depth: 6
+      subsample: 0.8
+      colsample_bytree: 0.8
+      eval_metric: "logloss"
+
+business_risk:
+  avg_interest_margin: 0.12
+  lgd: 0.60
+  mapie_alpha: 0.10
+  monte_carlo:
+    n_paths: 100000
+    asset_correlation_rho: 0.15
+    macro_shock_pd_multiplier: 1.5
+    batch_size: 2000
+
+monitoring_and_api:
+  mlflow_tracking_uri: "http://127.0.0.1:5000"
+  mlflow_experiment_name: "credit-risk-pd-modeling"
+  mlflow_registry_name: "credit-risk-pd-model"
+  champion_alias: "champion"
+  api_host: "0.0.0.0"
+  api_port: 8000
+  shap_top_k: 3
+  psi_warning: 0.10
+  psi_critical: 0.25
+  ks_alpha: 0.01
